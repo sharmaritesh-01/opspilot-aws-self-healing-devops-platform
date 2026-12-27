@@ -1,5 +1,0 @@
-flask
-pymysql
-gunicorn
-prometheus-flask-exporter
-cryptography
