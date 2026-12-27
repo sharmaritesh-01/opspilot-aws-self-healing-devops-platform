@@ -1,0 +1,18 @@
+services:
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: localpass
+    volumes:
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+  app:
+    build: .
+    ports:
+      - 8000:8000
+    environment:
+      DB_HOST: db
+      DB_USER: root
+      DB_PASS: localpass
+    depends_on:
+      - db
+    restart: unless-stopped
