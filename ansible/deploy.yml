@@ -1,0 +1,36 @@
+# Usage: ansible-playbook deploy.yml -e image_tag=bootstrap
+- hosts: role_app
+  become: true
+  serial: 1
+  gather_facts: false
+  vars:
+    tg_arn: "{{ lookup('ansible.builtin.ini', 'TG_ARN', type='properties', file='/etc/selfheal/ops.env') }}"
+    region: "{{ lookup('ansible.builtin.ini', 'REGION', type='properties', file='/etc/selfheal/ops.env') }}"
+    drain: "{{ groups['role_app'] | length > 1 }}"
+    target: "--target-group-arn {{ tg_arn }} --targets Id={{ inventory_hostname }} --region {{ region }}"
+  tasks:
+    - name: Drain from load balancer
+      ansible.builtin.shell: |
+        /usr/local/bin/aws elbv2 deregister-targets {{ target }}
+        /usr/local/bin/aws elbv2 wait target-deregistered {{ target }}
+      delegate_to: localhost
+      become: false
+      when: drain | bool
+
+    - name: Pull image and replace container
+      ansible.builtin.command: /usr/local/bin/selfheal-run.sh {{ image_tag }}
+
+    - name: Wait for health
+      ansible.builtin.uri:
+        url: http://localhost:8000/health
+      register: r
+      retries: 10
+      delay: 3
+      until: r.status == 200
+
+    - name: Put back in load balancer
+      ansible.builtin.shell: |
+        /usr/local/bin/aws elbv2 register-targets {{ target }}
+        /usr/local/bin/aws elbv2 wait target-in-service {{ target }}
+      delegate_to: localhost
+      become: false

@@ -1,0 +1,9 @@
+# Optional remote state. Read docs/STEPS.md (Phase 3) before renaming this to backend.tf
+terraform {
+  backend "s3" {
+    bucket       = "selfheal-tfstate-YOURNAME-1234"
+    key          = "dev/terraform.tfstate"
+    region       = "ap-south-1"
+    use_lockfile = true
+  }
+}

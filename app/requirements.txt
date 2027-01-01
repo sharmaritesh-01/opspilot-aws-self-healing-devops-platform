@@ -1,5 +1,5 @@
-flask
-pymysql
-gunicorn
-prometheus-flask-exporter
-cryptography
+flask>=3.1,<4
+pymysql>=1.1,<2
+gunicorn>=23,<24
+prometheus-flask-exporter>=0.23,<1
+cryptography>=44

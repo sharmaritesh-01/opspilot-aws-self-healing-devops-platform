@@ -1,0 +1,13 @@
+groups:
+  - name: selfheal
+    rules:
+      - alert: AppDown
+        expr: up{job='app'} == 0
+        for: 1m
+        labels:
+          severity: critical
+      - alert: DiskHigh
+        expr: (node_filesystem_avail_bytes{mountpoint='/'} / node_filesystem_size_bytes{mountpoint='/'}) < 0.2
+        for: 5m
+        labels:
+          severity: warning

@@ -1,0 +1,14 @@
+# Change the region here if you change var.region in Terraform
+plugin: amazon.aws.aws_ec2
+regions:
+  - ap-south-1
+filters:
+  tag:Project: selfheal
+  instance-state-name: running
+keyed_groups:
+  - key: tags.Role
+    prefix: role
+compose:
+  ansible_host: private_ip_address
+hostnames:
+  - instance-id

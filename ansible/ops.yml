@@ -1,0 +1,121 @@
+# Configures the ops server. Run by: sudo selfheal-bootstrap
+- hosts: localhost
+  connection: local
+  become: true
+  vars:
+    env_file: /etc/selfheal/ops.env
+    region: "{{ lookup('ansible.builtin.ini', 'REGION', type='properties', file=env_file) }}"
+    registry: "{{ lookup('ansible.builtin.ini', 'REGISTRY', type='properties', file=env_file) }}"
+    image: "{{ registry }}/selfheal-app:bootstrap"
+    aws: /usr/local/bin/aws
+    trivy_version: "0.72.0"
+    trivy_sha256: "bbb64b9695866ce4a7a8f5c9592002c5961cab378577fa3f8a040df362b9b2ea"
+  tasks:
+    - name: Base packages
+      ansible.builtin.apt:
+        name: [docker.io, docker-compose-v2, mysql-client, git, fontconfig, openjdk-21-jre]
+        update_cache: true
+
+    - name: Docker running
+      ansible.builtin.service: {name: docker, state: started, enabled: true}
+
+    - name: Read ops secret
+      ansible.builtin.command: "{{ aws }} secretsmanager get-secret-value --secret-id selfheal/ops --region {{ region }} --query SecretString --output text"
+      register: ops_secret
+      changed_when: false
+      no_log: true
+
+    - name: Read DB secret
+      ansible.builtin.command: "{{ aws }} secretsmanager get-secret-value --secret-id selfheal/db --region {{ region }} --query SecretString --output text"
+      register: db_secret
+      changed_when: false
+      no_log: true
+
+    - name: Check for first image
+      ansible.builtin.command: "{{ aws }} ecr describe-images --repository-name selfheal-app --image-ids imageTag=bootstrap --region {{ region }}"
+      register: have_image
+      failed_when: false
+      changed_when: false
+
+    - name: Build and push first image
+      ansible.builtin.shell: |
+        set -e
+        {{ aws }} ecr get-login-password --region {{ region }} | docker login --username AWS --password-stdin {{ registry }}
+        docker build -t {{ image }} /opt/selfheal/app
+        docker push {{ image }}
+      when: have_image.rc != 0
+
+    - name: Load database schema
+      ansible.builtin.shell: mysql -h {{ (db_secret.stdout | from_json).host }} -u admin < /opt/selfheal/app/init.sql
+      environment:
+        MYSQL_PWD: "{{ (db_secret.stdout | from_json).password }}"
+      register: schema
+      retries: 10
+      delay: 15
+      until: schema.rc == 0
+      no_log: true
+
+    - name: Grafana password for compose
+      ansible.builtin.copy:
+        dest: /opt/selfheal/monitoring/.env
+        content: "GRAFANA_PASSWORD={{ (ops_secret.stdout | from_json).grafana_password }}\n"
+        mode: "0600"
+      no_log: true
+
+    - name: Node Exporter Full dashboard (ID 1860)
+      ansible.builtin.get_url:
+        url: https://grafana.com/api/dashboards/1860/revisions/latest/download
+        dest: /opt/selfheal/monitoring/grafana/dashboards/node-exporter-full.json
+        mode: "0644"
+      ignore_errors: true
+
+    - name: Start monitoring
+      ansible.builtin.command: docker compose up -d --force-recreate
+      args:
+        chdir: /opt/selfheal/monitoring
+
+    - name: Jenkins key
+      ansible.builtin.get_url:
+        url: https://pkg.jenkins.io/debian-stable/jenkins.io-2026.key
+        dest: /usr/share/keyrings/jenkins-keyring.asc
+        mode: "0644"
+
+    - name: Jenkins repository
+      ansible.builtin.apt_repository:
+        repo: "deb [signed-by=/usr/share/keyrings/jenkins-keyring.asc] https://pkg.jenkins.io/debian-stable binary/"
+        filename: jenkins
+
+    - name: Install Jenkins
+      ansible.builtin.apt: {name: jenkins, update_cache: true}
+
+    - name: Docker access
+      ansible.builtin.user: {name: "{{ item }}", groups: docker, append: true}
+      loop: [jenkins, ubuntu]
+
+    - name: ubuntu can use the deploy key
+      ansible.builtin.user: {name: ubuntu, groups: jenkins, append: true}
+
+    - name: Deploy SSH key
+      ansible.builtin.copy:
+        dest: /etc/selfheal/deploy_key
+        content: "{{ (ops_secret.stdout | from_json).ssh_private_key }}"
+        owner: root
+        group: jenkins
+        mode: "0440"
+      no_log: true
+
+    - name: Download Trivy (pinned and checksum verified)
+      ansible.builtin.get_url:
+        url: "https://github.com/aquasecurity/trivy/releases/download/v{{ trivy_version }}/trivy_{{ trivy_version }}_Linux-64bit.tar.gz"
+        dest: /tmp/trivy.tar.gz
+        checksum: "sha256:{{ trivy_sha256 }}"
+
+    - name: Install Trivy
+      ansible.builtin.unarchive:
+        src: /tmp/trivy.tar.gz
+        dest: /usr/local/bin
+        remote_src: true
+        extra_opts: [trivy]
+
+    - name: Restart Jenkins
+      ansible.builtin.service: {name: jenkins, state: restarted, enabled: true}

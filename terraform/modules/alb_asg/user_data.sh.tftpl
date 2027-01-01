@@ -1,0 +1,42 @@
+#!/bin/bash
+# Runs once on every new app instance. Log: /var/log/cloud-init-output.log
+set -ux
+export DEBIAN_FRONTEND=noninteractive
+export PATH=$PATH:/snap/bin
+until apt-get update -y; do sleep 10; done
+apt-get install -y docker.io jq unzip
+systemctl enable --now docker
+until snap install aws-cli --classic; do sleep 10; done
+
+# One script used by both first boot and Ansible deploys
+cat > /usr/local/bin/selfheal-run.sh <<'SCRIPT'
+#!/bin/bash
+set -euo pipefail
+export PATH=$PATH:/snap/bin
+TAG="$1"
+IMAGE="${registry}/${project}-app:$TAG"
+SEC=$(aws secretsmanager get-secret-value --secret-id ${project}/db --region ${region} --query SecretString --output text)
+umask 077
+{
+  echo "DB_HOST=$(echo "$SEC" | jq -r .host)"
+  echo "DB_USER=$(echo "$SEC" | jq -r .username)"
+  echo "DB_PASS=$(echo "$SEC" | jq -r .password)"
+  echo "DB_NAME=$(echo "$SEC" | jq -r .dbname)"
+  echo "DB_SSL_CA=/app/rds-ca.pem"
+} > /etc/selfheal.env
+aws ecr get-login-password --region ${region} | docker login --username AWS --password-stdin ${registry}
+docker pull "$IMAGE"
+docker rm -f selfheal-app 2>/dev/null || true
+docker run -d --name selfheal-app --restart unless-stopped -p 8000:8000 --env-file /etc/selfheal.env "$IMAGE"
+SCRIPT
+chmod 755 /usr/local/bin/selfheal-run.sh
+
+docker run -d --name node-exporter --restart unless-stopped --net=host --pid=host -v /:/host:ro,rslave prom/node-exporter:v1.9.1 --path.rootfs=/host
+
+# The ops server pushes the first image, so wait for it
+for i in $(seq 1 60); do
+  TAG=$(aws ssm get-parameter --name /${project}/image_tag --region ${region} --query Parameter.Value --output text)
+  if /usr/local/bin/selfheal-run.sh "$TAG"; then break; fi
+  echo "image not ready yet, retry $i"
+  sleep 20
+done

@@ -1,22 +1,19 @@
 terraform {
-  required_version = ">= 1.5.0"
+  required_version = ">= 1.10"
 
   required_providers {
-    aws = {
-      source  = "hashicorp/aws"
-      version = "~> 6.0"
-    }
+    aws     = { source = "hashicorp/aws", version = "~> 6.30" }
+    random  = { source = "hashicorp/random", version = "~> 3.6" }
+    tls     = { source = "hashicorp/tls", version = "~> 4.0" }
+    archive = { source = "hashicorp/archive", version = "~> 2.4" }
+    http    = { source = "hashicorp/http", version = "~> 3.4" }
+    local   = { source = "hashicorp/local", version = "~> 2.5" }
   }
 }
 
 provider "aws" {
-  region = var.aws_region
-
+  region = var.region
   default_tags {
-    tags = {
-      Project     = var.project_name
-      Environment = var.environment
-      ManagedBy   = "Terraform"
-    }
+    tags = { Project = var.project }
   }
 }

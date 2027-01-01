@@ -1,0 +1,46 @@
+// No placeholders: account, region and ALB come from /etc/selfheal/ops.env on the ops server
+pipeline {
+  agent any
+  options { disableConcurrentBuilds() }
+  triggers { pollSCM('H/3 * * * *') }
+  environment { IMAGE_TAG = "b${env.BUILD_NUMBER}" }
+  stages {
+    stage('Lint') {
+      steps { sh 'python3 -m py_compile app/app.py' }
+    }
+    stage('Build') {
+      steps { sh '. /etc/selfheal/ops.env; docker build -t $REGISTRY/selfheal-app:$IMAGE_TAG app/' }
+    }
+    stage('Scan') {
+      steps { sh '. /etc/selfheal/ops.env; trivy image --exit-code 1 --severity CRITICAL --ignore-unfixed $REGISTRY/selfheal-app:$IMAGE_TAG' }
+    }
+    stage('Push') {
+      steps {
+        sh '. /etc/selfheal/ops.env; aws ecr get-login-password --region $REGION | docker login --username AWS --password-stdin $REGISTRY; docker push $REGISTRY/selfheal-app:$IMAGE_TAG'
+      }
+    }
+    stage('Deploy') {
+      steps {
+        script {
+          env.PREV_TAG = sh(returnStdout: true, script: '. /etc/selfheal/ops.env; aws ssm get-parameter --name /selfheal/image_tag --region $REGION --query Parameter.Value --output text').trim()
+        }
+        sh '. /etc/selfheal/ops.env; aws ssm put-parameter --name /selfheal/image_tag --value $IMAGE_TAG --type String --overwrite --region $REGION'
+        sh 'cd ansible; ansible-playbook deploy.yml -e image_tag=$IMAGE_TAG'
+      }
+    }
+    stage('Smoke test') {
+      steps { sh '. /etc/selfheal/ops.env; curl -fsS --retry 5 --retry-delay 3 http://$ALB_DNS/ready' }
+    }
+  }
+  post {
+    failure {
+      script {
+        if (env.PREV_TAG) {
+          echo "Deploy failed, rolling back to ${env.PREV_TAG}"
+          sh '. /etc/selfheal/ops.env; aws ssm put-parameter --name /selfheal/image_tag --value $PREV_TAG --type String --overwrite --region $REGION'
+          sh 'cd ansible; ansible-playbook deploy.yml -e image_tag=$PREV_TAG'
+        }
+      }
+    }
+  }
+}

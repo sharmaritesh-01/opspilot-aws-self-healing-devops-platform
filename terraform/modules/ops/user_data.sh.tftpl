@@ -1,0 +1,35 @@
+#!/bin/bash
+# Log: /var/log/cloud-init-output.log   Re-run any time: sudo selfheal-bootstrap
+set -ux
+mkdir -p /etc/selfheal /opt/selfheal
+
+cat > /etc/selfheal/ops.env <<'ENV'
+PROJECT=${project}
+REGION=${region}
+AWS_DEFAULT_REGION=${region}
+REGISTRY=${registry}
+ALB_DNS=${alb_dns}
+BUCKET=${bucket}
+TG_ARN=${tg_arn}
+ENV
+
+cat > /usr/local/bin/selfheal-bootstrap <<'SCRIPT'
+#!/bin/bash
+set -euxo pipefail
+export DEBIAN_FRONTEND=noninteractive
+export HOME=/root
+source /etc/selfheal/ops.env
+export AWS_DEFAULT_REGION
+until apt-get update -y; do sleep 10; done
+apt-get install -y ansible python3-boto3 python3-botocore unzip curl jq
+if [ ! -x /usr/local/bin/aws ]; then
+  curl -fsSL https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o /tmp/awscliv2.zip
+  unzip -qo /tmp/awscliv2.zip -d /tmp
+  /tmp/aws/install --update
+fi
+/usr/local/bin/aws s3 sync "s3://$BUCKET/bundle" /opt/selfheal
+ansible-playbook -i localhost, -c local /opt/selfheal/ansible/ops.yml
+SCRIPT
+chmod 755 /usr/local/bin/selfheal-bootstrap
+
+/usr/local/bin/selfheal-bootstrap
