@@ -6,22 +6,23 @@ Flask + MySQL app on a VPC with ALB, Auto Scaling and RDS. Terraform builds it, 
 
 ## Architecture
 
-```mermaid
-flowchart LR
-  U[User] --> ALB
-  ALB --> ASG[App instances, private subnets]
-  ASG --> RDS[(RDS MySQL 8.4)]
-  GH[GitHub] --> J[Jenkins on ops server]
-  J --> ECR
-  J -->|Ansible| ASG
-  ECR --> ASG
-  P[Prometheus] -->|scrape| ASG
-  P --> AM[Alertmanager] --> L[Lambda] -->|SSM Run Command| ASG
-  L --> D[(DynamoDB log)]
-  EB[EventBridge] --> CG[Cost guard Lambda] --> ASG
-  CG --> RDS
-  G[Grafana] --> P
-```
+![SelfHeal architecture](docs/selfheal-architecture-v2.png)
+
+- **Delivery:** GitHub → Jenkins builds and scans → ECR → Ansible rolling deploy
+- **Self-healing:** Prometheus → Alertmanager → Lambda → SSM fixes the server
+- **Cost control:** EventBridge triggers a Lambda that stops and starts the app servers and database
+
+## Measured results
+
+Each figure comes from a test on my dev stack.
+
+| Test | Result |
+|---|---|
+| Container crash | Recovered automatically in 77 s |
+| Disk filling | Auto-fix triggered after about 6 min |
+| Traffic spike | Third server launched after about 6 min |
+| Instance termination | No failed requests seen |
+| Manual DB failover | RTO 217 s, RPO 0 s under light load |
 
 ## Tech
 
@@ -35,7 +36,7 @@ flowchart LR
 
 ## Deploy and destroy
 
-See docs/STEPS.md.
+See [docs/STEPS.md](docs/STEPS.md). DR steps are in [docs/DR-RUNBOOK.md](docs/DR-RUNBOOK.md) and test results in [docs/CHAOS-RESULTS.md](docs/CHAOS-RESULTS.md).
 
 ## Cost notes
 
@@ -45,6 +46,7 @@ NAT gateway, ALB, RDS, the EC2 instances and public IPv4 addresses bill while th
 
 - Single NAT gateway (no NAT redundancy).
 - HTTP only, no TLS certificate or domain.
+- No login on the app, so anyone with the address can add incidents.
 - Lambda Function URL is public and protected by a shared token.
 - Secrets are stored in Terraform state. Keep the state private.
 - The app connects to MySQL as the admin user.
