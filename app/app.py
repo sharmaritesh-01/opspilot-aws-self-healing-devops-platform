@@ -7,17 +7,7 @@ from prometheus_flask_exporter import PrometheusMetrics
 app = Flask(__name__)
 metrics = PrometheusMetrics(app)  # exposes /metrics
 
-
-def db():
-    ca = os.environ.get('DB_SSL_CA')  # set on AWS, empty for local testing
-    return pymysql.connect(
-        host=os.environ['DB_HOST'], user=os.environ['DB_USER'],
-        password=os.environ['DB_PASS'], database=os.environ.get('DB_NAME', 'selfheal'),
-        ssl_ca=ca, ssl_verify_cert=bool(ca), ssl_verify_identity=bool(ca),
-        connect_timeout=5, cursorclass=pymysql.cursors.DictCursor, autocommit=True)
-
-
-@app.get('PAGE = """<!doctype html><meta charset="utf-8"><title>SelfHeal</title>
+PAGE = """<!doctype html><meta charset="utf-8"><title>SelfHeal</title>
 <h1>SelfHeal Incident Tracker</h1>
 <input id="t" placeholder="Incident title">
 <select id="s"><option>low</option><option>medium</option><option>high</option></select>
@@ -41,11 +31,19 @@ load();
 </script>"""
 
 
+def db():
+    ca = os.environ.get('DB_SSL_CA')  # set on AWS, empty for local testing
+    return pymysql.connect(
+        host=os.environ['DB_HOST'], user=os.environ['DB_USER'],
+        password=os.environ['DB_PASS'], database=os.environ.get('DB_NAME', 'selfheal'),
+        ssl_ca=ca, ssl_verify_cert=bool(ca), ssl_verify_identity=bool(ca),
+        connect_timeout=5, cursorclass=pymysql.cursors.DictCursor, autocommit=True)
+
+
 @app.get('/')
 def home():
-    return PAGE')
-def home():
-    return {'app': 'SelfHeal Incident Tracker', 'version': 2}
+    return PAGE
+
 
 @app.get('/health')
 def health():
@@ -75,3 +73,4 @@ def add_incident():
         c.execute('INSERT INTO incidents (title, severity) VALUES (%s, %s)',
                   (d['title'], d.get('severity', 'low')))
     return {'created': True}, 201
+
