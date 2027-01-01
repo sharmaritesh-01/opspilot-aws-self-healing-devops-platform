@@ -17,6 +17,10 @@ def db():
         connect_timeout=5, cursorclass=pymysql.cursors.DictCursor, autocommit=True)
 
 
+@app.get('/')
+def home():
+    return {'app': 'SelfHeal Incident Tracker', 'version': 2}
+
 @app.get('/health')
 def health():
     return {'status': 'ok'}  # used by ALB, no DB call
