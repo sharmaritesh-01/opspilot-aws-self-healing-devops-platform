@@ -44,7 +44,7 @@ Use your latest tag (`b1`, `b2`, ...) instead of `bootstrap` if Jenkins has depl
 
 | Date | RTO (s) | RPO (s) | Notes |
 |---|---|---|---|
-| | | | |
+| 2027-01-02 | 217 | 0.0 | Manual failover to same-region read replica |
 
 ## Level 2 (stretch, manual): cross-region
 
