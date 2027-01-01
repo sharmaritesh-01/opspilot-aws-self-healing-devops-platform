@@ -197,6 +197,11 @@ aws lambda invoke --function-name selfheal-cost-guard --payload '{"action":"star
 ```
 Wait until RDS shows `stopped` before running start. To measure savings, compare a week with `enable_cost_schedule = false` and a week with `true` in Cost Explorer.
 
+Command to Check the database, and repeat until it shows stopped/available:
+```
+aws rds describe-db-instances --db-instance-identifier selfheal-primary --region ap-south-1 --query 'DBInstances[0].DBInstanceStatus' --output text
+```
+
 ## Phase 9: DR drill
 
 Follow [DR-RUNBOOK.md](DR-RUNBOOK.md).
