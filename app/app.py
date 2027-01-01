@@ -17,7 +17,33 @@ def db():
         connect_timeout=5, cursorclass=pymysql.cursors.DictCursor, autocommit=True)
 
 
+@app.get('PAGE = """<!doctype html><meta charset="utf-8"><title>SelfHeal</title>
+<h1>SelfHeal Incident Tracker</h1>
+<input id="t" placeholder="Incident title">
+<select id="s"><option>low</option><option>medium</option><option>high</option></select>
+<button onclick="add()">Add</button>
+<ul id="list"></ul>
+<script>
+async function load() {
+  const rows = await (await fetch('/incidents')).json();
+  list.replaceChildren(...rows.map(r => {
+    const li = document.createElement('li');
+    li.textContent = `#${r.id} [${r.severity}] ${r.title}`;
+    return li;
+  }));
+}
+async function add() {
+  await fetch('/incidents', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({title: t.value, severity: s.value})});
+  t.value = '';
+  load();
+}
+load();
+</script>"""
+
+
 @app.get('/')
+def home():
+    return PAGE')
 def home():
     return {'app': 'SelfHeal Incident Tracker', 'version': 2}
 
