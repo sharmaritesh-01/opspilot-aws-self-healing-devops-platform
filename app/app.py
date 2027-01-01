@@ -1,4 +1,3 @@
-raise RuntimeError("broken on purpose")
 import os
 
 import pymysql
